@@ -53,7 +53,7 @@ While `js/config.js` is empty, the app runs in **demo mode**: every browser tab 
 1. The moderator opens **admin.html** on a **laptop**. The first visitor ever creates the admin PIN; later devices type it once. Then click **Create a new game**.
 2. Click **Copy invite for Teams** and paste it into the meeting chat.
 3. Players open the link on their **phones**, type their name and pick a villager.
-4. The moderator sets the **role mix** (werewolves, doctors, seers, an optional Jester), the **votes per player**, the **wolf kills per night**, the night timer and any **extra clues** (Village hunch, Rumors), then clicks **Deal secret roles**.
+4. The moderator sets the **role mix** (werewolves, doctors, seers, and optional Jester and Witch roles), the **votes per player**, the **wolf kills per night**, the night timer and any **extra clues** (Village hunch, Rumors), then clicks **Deal secret roles**.
 5. Follow the big button and read the 🎙️ script lines out loud:
    **Night** (everyone mutes and turns their camera off) → **Morning** → **Debate** (unmute on Teams) → **Vote** → **Verdict** → next night…
 6. In **automatic mode** the app moves through every phase by itself. The admin page must stay **open** (it can be in the background) because it runs the game.
@@ -62,7 +62,7 @@ While `js/config.js` is empty, the app runs in **demo mode**: every browser tab 
 ### The rules this app uses
 | Rule | Setting |
 |---|---|
-| Roles | Moderator sets how many **werewolves (1–40)**, **doctors (0–12)**, **seers (0–12)** and an optional **Jester (0–1)**; everyone else is a villager. ✨ *Use suggested* fills in a good mix for the group size |
+| Roles | Moderator sets how many **werewolves (1–40)**, **doctors (0–12)**, **seers (0–12)**, **Jesters (0–1)**, and **Witches (0–1)**. Everyone else is a villager. ✨ *Use suggested* fills in a good mix for the group size |
 | 🤖 Automatic mode (on by default) | The app runs every phase by itself on timers the admin sets: **look at roles, night, morning news, debate, voting, verdict**, until someone wins. The moderator can still **⏸ pause, +30s or ⏭ skip**. With a planned player count the game even **starts itself** 10s after everyone joins. *End voting early* closes the vote once each living player has used all their votes or voted to skip. Turn it off to press every button yourself |
 | Big groups (up to 200 players) | Every player gets their own face: 18 hand-drawn villagers plus hundreds of generated ones in the same style (the picker shows 24 at a time, *Show other villagers* for more). *Use suggested* scales the roles (about 1 wolf per 7 players). With more than 24 people to pick from, the night and vote screens get a name search. Note: the free Firebase plan allows 50,000 reads a day, which a 100-player game can use up; switch the project to the pay-as-you-go **Blaze** plan for big games (it costs a few cents per game) |
 | Planned player count (optional) | Switch on **👥 Plan the player count** to set how many players you expect. You can then set the exact number of villagers too, and the game waits until that many have joined. Anyone extra becomes a villager |
@@ -75,16 +75,17 @@ While `js/config.js` is empty, the app runs in **demo mode**: every browser tab 
 | Wolf chat | The werewolves get a private group chat on their phones, open while roles are shown and during the night, so they can agree who to visit. Only living wolves can write; the moderator can read along. It closes at sunrise, starts empty after every deal or reshuffle, and makes no sound (phones just buzz) so nobody gets caught on the call |
 | Seer | One peek per night, learns "werewolf" or "not a werewolf" |
 | Jester (optional) | On nobody's team. **Wins alone if the village votes them out**, which ends the game at once and everyone else loses. Killed by the wolves at night, they just lose. At night they tap a suspect like a villager, and the Seer sees them as "not a werewolf". Everyone can see in the lobby that a Jester is in the game |
+| Witch (optional) | **Morgatha Moonhex** plays alone. Each night, she picks another living player. At sunrise, everyone sees a full description of that player's avatar through debate and voting. She earns one point if that player is voted out that day and wins alone at **two points**. The points can come from different, nonconsecutive rounds. She can pick the same player again if they survived. If her second point coincides with another win condition, the Witch wins. |
 | Villagers at night | Tap a "suspect", so nobody can tell who has powers |
 | Death | The player's role is revealed to everyone |
 | Votes per player | Moderator picks 1–3 (in the lobby, or before each vote). Each vote must go to a different person. |
 | Skip vote | Players can cast one **Skip vote** in place of votes for players. If Skip vote wins or ties for first, nobody is out. Players can change or clear their choice while voting is open. |
 | Tied vote | Nobody is out |
 | 🤔 Village hunch (optional switch) | Each morning everyone sees who got the most "Who do you suspect?" taps last night (anonymous count) |
-| 👁️ Survivor's glimpse (on by default) | When the doctor saves someone the wolves attacked, that person privately sees one true detail about how one of their attackers looks, like "the wolf wears glasses" or "has dark hair". It always fits several living players (about a third of them in a 27-player game, never everyone), so it narrows the hunt without naming the wolf. Shown on their phone through the morning and the debate. The moderator sees who got it |
+| 👁️ Survivor's glimpse (on by default) | When the doctor saves someone the wolves attacked, that person privately sees one true detail about how one of their attackers looks, like "the wolf wears glasses" or "has dark hair". It always fits several living players (about a third of them in a 27-player game, never everyone), so it narrows the hunt without naming the wolf. The saved player can see their private clue alongside the Witch's public rumor through morning, debate, and voting. The moderator sees who got it. |
 | 🗝️ Rumors (optional switch) | Each morning one random living villager privately hears a true clue: "One of these 3 is a werewolf." Exactly one of the three is a wolf, and the listener is never in the list |
 | Village wins | When every werewolf is gone |
-| Wolves win | When there are as many wolves as other players (a living Jester counts as an other player) |
+| Wolves win | When there are as many wolves as other players, including any living solo roles |
 | Jester wins | When the village votes out the Jester |
 
 ---

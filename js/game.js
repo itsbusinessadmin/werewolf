@@ -12,9 +12,12 @@ export const ROLES = {
   // On nobody's team: wins only by being voted out by the village. Killed at night = just out.
   jester:   { name: 'Jester',   team: 'jester', color: '#D9436B',
     blurb: 'You win only if the village votes you out. Act a little suspicious, but not too much. If the wolves get you at night, you lose!' },
+  witch:    { name: 'Witch',    team: 'witch', color: '#8A4B99', character: 'Morgatha Moonhex',
+    blurb: 'Pick another player each night. Everyone sees a rumor describing their avatar at sunrise. Score a point if they’re voted out that day. Score twice to win alone.' },
 };
 
 export const MIN_PLAYERS = 4;
+export const WITCH_VOTES_TO_WIN = 2;
 
 export function suggestWolves(n) {
   if (n <= 5) return 1;
@@ -40,33 +43,35 @@ export function shuffle(arr, rnd = Math.random) {
 /** what the app suggests for a group of n players */
 export function suggestRoles(n) {
   // more helpers for big groups: about 1 doctor per 25 players and 1 seer per 20
-  return { werewolf: suggestWolves(n), doctor: Math.max(1, Math.round(n / 25)), seer: Math.max(1, Math.round(n / 20)), jester: 0 };
+  return { werewolf: suggestWolves(n), doctor: Math.max(1, Math.round(n / 25)), seer: Math.max(1, Math.round(n / 20)), jester: 0, witch: 0 };
 }
 
 /** '' when the moderator's numbers work, otherwise a friendly reason */
-export function validateRoles(n, { werewolf = 1, doctor = 0, seer = 0, jester = 0 } = {}) {
+export function validateRoles(n, { werewolf = 1, doctor = 0, seer = 0, jester = 0, witch = 0 } = {}) {
   if (n < MIN_PLAYERS) return `Need at least ${MIN_PLAYERS} players (you have ${n}).`;
   if (werewolf < 1) return 'You need at least 1 werewolf.';
-  const special = werewolf + doctor + seer + jester;
+  if (witch !== 0 && witch !== 1) return 'You can have at most one Witch.';
+  const special = werewolf + doctor + seer + jester + witch;
   if (special > n) return `That's ${special} special roles but only ${n} players.`;
   if (werewolf >= n - werewolf) return `Too many werewolves: they must start out-numbered (max ${maxWolves(n)} for ${n} players).`;
   return '';
 }
 
 /**
- * Randomly deal roles. `counts` = { werewolf, doctor, seer } chosen by the
+ * Randomly deal roles. `counts` holds the special roles chosen by the
  * moderator; everyone else becomes a villager. (A plain number = wolves,
  * with 1 doctor and 1 seer, for older callers.)
  * returns { [playerId]: role }
  */
 export function assignRoles(ids, counts, rnd = Math.random) {
   if (typeof counts === 'number') counts = { werewolf: counts, doctor: 1, seer: 1 };
-  const { werewolf = 1, doctor = 0, seer = 0, jester = 0 } = counts;
+  const { werewolf = 1, doctor = 0, seer = 0, jester = 0, witch = 0 } = counts;
   const deck = [
     ...Array(werewolf).fill('werewolf'),
     ...Array(doctor).fill('doctor'),
     ...Array(seer).fill('seer'),
     ...Array(jester).fill('jester'),
+    ...Array(witch).fill('witch'),
   ];
   const order = shuffle(ids, rnd);
   const roles = {};
@@ -153,9 +158,22 @@ export function jesterVotedOut(outId, roles) {
   return !!outId && roles[outId] === 'jester';
 }
 
+// A rumor already set in motion can still reach the village after a night death.
+export function witchRumorTarget(actions, players, roles) {
+  return actions.find(({ uid, type, target }) =>
+    type === 'spread' && uid !== target && roles[uid] === 'witch' &&
+    isAlive(players, uid) && isAlive(players, target))?.target ?? null;
+}
+
+export function voteWinner(outId, witchVotes, players, roles) {
+  if (witchVotes >= WITCH_VOTES_TO_WIN) return 'witch';
+  if (jesterVotedOut(outId, roles)) return 'jester';
+  return checkWinner(players, roles);
+}
+
 /**
- * 'village' | 'wolves' | null. (The Jester's own win is checked at the vote, see jesterVotedOut.)
- * The Jester counts as a non-wolf: the wolves still need to match everyone else.
+ * 'village' | 'wolves' | null. Solo wins are handled by voteWinner.
+ * The wolves need to match all other living players, including solo roles.
  */
 export function checkWinner(players, roles) {
   const alive = players.filter(p => p.alive && roles[p.id]);
@@ -172,8 +190,7 @@ export function botNightAction(bot, role, players, roles, lastProtected, rnd = M
   const pick = (list) => list.length ? list[Math.floor(rnd() * list.length)].id : null;
   if (role === 'werewolf') return { type: 'kill', target: pick(alive.filter(p => roles[p.id] !== 'werewolf')) };
   if (role === 'doctor') return { type: 'protect', target: pick(alive.filter(p => p.id !== lastProtected)) };
-  if (role === 'seer') return { type: 'inspect', target: pick(alive.filter(p => p.id !== bot.id)) };
-  return { type: 'suspect', target: pick(alive.filter(p => p.id !== bot.id)) };
+  return { type: actionTypeFor(role), target: pick(alive.filter(p => p.id !== bot.id)) };
 }
 
 export function botVote(bot, role, players, roles, count = 1, rnd = Math.random) {
@@ -186,7 +203,7 @@ export function botVote(bot, role, players, roles, count = 1, rnd = Math.random)
 }
 
 export function actionTypeFor(role) {
-  return { werewolf: 'kill', doctor: 'protect', seer: 'inspect' }[role] || 'suspect';
+  return { werewolf: 'kill', doctor: 'protect', seer: 'inspect', witch: 'spread' }[role] || 'suspect';
 }
 
 export function makeCode() {

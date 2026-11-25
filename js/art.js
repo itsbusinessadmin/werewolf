@@ -289,6 +289,60 @@ export const avatarData = (i) => {
 };
 export const avatarName = (i) => avatarData(i).name;
 
+const AVATAR_DESCRIPTION = {
+  skin: ['very light peach', 'light peach', 'warm tan', 'golden brown', 'medium brown', 'deep brown'],
+  hair: { short: 'short hair', bangs: 'bangs', bun: 'hair in a bun', bob: 'bobbed hair', long: 'long hair', side: 'side-swept hair', curly: 'curly hair', pigtails: 'hair in pigtails', spiky: 'spiky hair' },
+  hairColor: {
+    '#C9773E': 'copper', '#8A5A3B': 'medium brown', '#D9D4E4': 'silver-gray', '#3B2A22': 'dark brown',
+    '#2E2438': 'purple-black', '#5A3A2E': 'chestnut', '#E3B04B': 'golden-blond', '#241A1A': 'near-black',
+    '#2F2A3A': 'dark violet', '#E8743B': 'bright ginger', '#F2C94C': 'bright blond', '#1F1A2B': 'blue-black',
+    '#6B3F2A': 'warm brown', '#B5482F': 'auburn', '#4A2F25': 'deep brown', '#8A4B2E': 'reddish-brown',
+    '#3A2A20': 'dark chocolate-brown', '#20181A': 'soft black',
+  },
+  hat: {
+    straw: 'a straw hat with a red band', chef: 'a white chef’s hat', beanie: 'a teal beanie with a cream pom-pom',
+    'beanie-orange': 'an orange beanie', beret: 'a rose-red beret', flowers: 'a multicolored flower crown',
+    tophat: 'a dark purple top hat with a red band', bow: 'a pink hair bow',
+  },
+  eyes: { dot: 'small round eyes', big: 'large round eyes', happy: 'upturned closed eyes', wink: 'one eye closed in a wink', lash: 'round eyes with lashes', sleepy: 'sleepy closed eyes' },
+  mouth: { smile: 'a little smile', open: 'an open smile', o: 'a small O-shaped mouth', cat: 'a cat-shaped smile', grin: 'a toothy grin' },
+  shirt: {
+    '#FF9EB5': 'light pink', '#7CC47F': 'leaf green', '#B9A3F0': 'light lavender', '#E98B4E': 'burnt orange',
+    '#5B6FD8': 'indigo-blue', '#FFCE5C': 'golden yellow', '#8FB8FF': 'light blue', '#F7F2E8': 'cream',
+    '#FFB86B': 'peach-orange', '#9CDB9A': 'mint green', '#6FB6E8': 'sky blue', '#E5566E': 'rose-red',
+    '#A88BEB': 'purple', '#4FB6B0': 'teal', '#F2C35B': 'mustard yellow', '#F49AC1': 'rose-pink', '#5B8DEF': 'cornflower blue',
+  },
+  collar: { scarf: 'a rose-red scarf', bowtie: 'a blue bow tie', pearls: 'a cream pearl necklace', apron: 'a white apron' },
+  extras: { glasses: 'round glasses', freckles: 'freckles', brows: 'raised curved eyebrows', earrings: 'small gold earrings' },
+  bg: {
+    '#FFD9DE': 'blush pink', '#D9F2C9': 'pale green', '#E8DEFF': 'pale lavender', '#FFE0C2': 'light apricot',
+    '#D6E6FF': 'pale periwinkle', '#CFF3EF': 'pale aqua', '#FFF1C2': 'pale yellow', '#E2F5D5': 'pale lime',
+    '#FFE0EC': 'pale pink', '#FFEFD6': 'peach cream', '#E0EEFF': 'pale sky blue', '#FFDCD2': 'pale coral',
+    '#EADCFF': 'pale lilac', '#D7F4E4': 'pale mint', '#FFF4BF': 'butter yellow', '#FFE3C9': 'pale peach',
+    '#DDEBFF': 'powder blue', '#FFE6D5': 'pale pink-peach',
+  },
+};
+const descriptionList = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+const article = (word) => /^[aeiou]/.test(word) ? 'an' : 'a';
+
+export function describeAvatar(i) {
+  const a = avatarData(i);
+  const d = AVATAR_DESCRIPTION;
+  const hair = a.hair === 'tuft' ? 'a little dark hair tuft' : `${d.hairColor[a.hairColor]} ${d.hair[a.hair]}`;
+  const face = [`${d.skin[SKIN.indexOf(a.skin)]} skin`, hair, d.eyes[a.eyes], d.mouth[a.mouth], 'rosy cheeks'];
+  if (a.beard) {
+    const color = d.hairColor[a.beardColor || a.hairColor];
+    face.push(`${article(color)} ${color} ${a.beard === 'full' ? 'full beard' : 'moustache'}`);
+  }
+  face.push(...new Set((a.extras || []).filter(key => key !== 'glasses').map(key => d.extras[key])));
+  const top = d.shirt[a.shirt];
+  const clothes = [`${article(top)} ${top} top`];
+  if (a.hat) clothes.push(d.hat[a.hat]);
+  if (a.collar) clothes.push(d.collar[a.collar]);
+  if (a.extras?.includes('glasses')) clothes.push(d.extras.glasses);
+  return `They have ${descriptionList.format(face)}. They’re wearing ${descriptionList.format(clothes)}. Their portrait has a ${d.bg[a.bg]} background.`;
+}
+
 // ── What someone can notice about a villager in the dark (for the Survivor's glimpse) ──
 // Broad, everyday details only: a clue should fit several people, not point at one.
 const HAIR_TONE = {
@@ -452,7 +506,20 @@ export function jesterSVG() {
      <path d="M150 30 l4 8 l-8 0Z M48 26 l3 6 l-6 0Z" fill="#fff" opacity=".55"/>`);
 }
 
-export const ROLE_ART = { werewolf: werewolfSVG, doctor: doctorSVG, seer: seerSVG, villager: villagerSVG, jester: jesterSVG };
+export function witchSVG() {
+  const hat = `<path d="M26 42 Q45 37 48 22 Q53 6 76 9 Q64 16 67 27 L79 39Z" ${st('#573371')}/>
+    <path d="M42 34 Q60 39 73 31 L79 39 Q60 47 40 41Z" ${st('#C681C1')}/>
+    <path d="M19 43 Q47 37 63 42 Q84 45 102 37 Q95 53 61 52 Q33 52 19 43Z" ${st('#573371')}/>`;
+  return portrait('witch', '#F0D8F8', '#CB9DE1',
+    { skin: SKIN[3], hair: 'long', hairColor: '#482C42', eyes: 'lash', mouth: 'cat', shirt: '#573371', extras: ['freckles', 'earrings'], frontLayer: hat },
+    `<g transform="translate(148 158) rotate(-9)">
+       <path d="M-22 -10 Q0 -17 22 -10 L19 16 Q0 10 -19 16Z" ${st('#FFE5B8')}/>
+       <path d="M-13 -4 h22 M-11 2 h19 M-11 8 h13" ${line(1.8)}/>
+     </g>`,
+    `${sparkle(34, 39, 0.8, '#fff')}${sparkle(166, 55, 0.7, '#fff')}${sparkle(26, 112, 0.5, '#fff')}`);
+}
+
+export const ROLE_ART = { werewolf: werewolfSVG, doctor: doctorSVG, seer: seerSVG, villager: villagerSVG, jester: jesterSVG, witch: witchSVG };
 
 // ── Werewolf bite (overlay for a night victim's avatar) ───────
 // Two rounded jaws in the werewolf's fur colour. CSS snaps them shut on the avatar's edge;

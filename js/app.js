@@ -1,6 +1,6 @@
 import { firebaseConfig } from './config.js';
 import { createLocalBackend } from './backend-local.js';
-import { AVATAR_COUNT, avatarName, avatarSVG, avatarTraits, TRAIT_TEXT, ROLE_ART, ghostSVG, werewolfSVG, villagerSVG, moonSceneSVG, ICON, biteSVG } from './art.js';
+import { AVATAR_COUNT, avatarName, avatarSVG, avatarTraits, describeAvatar, TRAIT_TEXT, ROLE_ART, ghostSVG, werewolfSVG, villagerSVG, moonSceneSVG, ICON, biteSVG } from './art.js';
 import * as G from './game.js';
 import * as SND from './sound.js';
 
@@ -168,16 +168,26 @@ function hunchCard() {
   </div>`;
 }
 
-// Survivor's glimpse: shown to the saved player through the morning and the debate
+// The saved player can refer to this private clue until voting closes.
 function glimpseCard() {
   const r = room();
   const trait = S.secret?.glimpse?.[r.round];
-  if (r.settings?.glimpse === false || !trait || !TRAIT_TEXT[trait] || !me()?.alive || !['morning', 'day'].includes(r.phase)) return '';
+  if (r.settings?.glimpse === false || !trait || !TRAIT_TEXT[trait] || !me()?.alive || !['morning', 'day', 'vote'].includes(r.phase)) return '';
   return `<div class="clue glimpse">
     <div class="clue-eye" aria-hidden="true">${ICON.eye}</div>
     <div><small>Only you saw this</small>
       <p>The wolves came for you last night, but the doctor saved you. In the dark you noticed one thing: <b>the wolf ${esc(TRAIT_TEXT[trait])}</b>.</p>
       <p class="clue-note">Lots of villagers fit this. Use it carefully!</p></div>
+  </div>`;
+}
+
+function witchRumorCard() {
+  const r = room();
+  const description = r.morning?.witchRumor;
+  if (!description || !['morning', 'day', 'vote'].includes(r.phase)) return '';
+  return `<div class="clue rumor witch-rumor">
+    <div><small>${ICON.key} Morgatha’s rumor · Everyone can see this</small>
+      <p>${esc(description)}</p></div>
   </div>`;
 }
 
@@ -349,6 +359,9 @@ function viewPlayer() {
   if (!m) return `<div class="card center stack" style="margin-top:20vh"><h2>You left the village</h2><button class="btn" data-act="leave">Back home</button></div>`;
   const role = S.secret?.role;
   const showRole = role && r.phase !== 'lobby';
+  const witchProgress = role === 'witch' && !['lobby', 'ended'].includes(r.phase)
+    ? `<div class="center"><span class="chip">${ICON.key} Rumor targets voted out: ${S.secret.witchVotes ?? 0}/${G.WITCH_VOTES_TO_WIN}</span></div>`
+    : '';
   const top = `
   <div class="topbar">
     <span class="chip status"><b class="code">${esc(S.code)}</b><i></i>${['night', 'roles', 'lobby'].includes(r.phase) ? ICON.moon : ICON.sun}${PHASE_LABEL[r.phase] || ''}${r.round && r.phase !== 'ended' ? ` ${r.round}` : ''}</span>
@@ -362,7 +375,7 @@ function viewPlayer() {
   }[r.phase] || (() => '');
   // wolves get their chat beside the game (on the right on wide screens, below on phones)
   const chat = wolfChat();
-  return top + phaseBar() + (chat ? `<div class="pgrid"><div class="pmain">${body()}</div><aside class="pside">${chat}</aside></div>` : body());
+  return top + phaseBar() + witchProgress + (chat ? `<div class="pgrid"><div class="pmain">${body()}</div><aside class="pside">${chat}</aside></div>` : body());
 }
 
 function tiles(list, { pick = false, sel = null, disabled = () => false, tag = () => '', counts = null, color = null } = {}) {
@@ -411,8 +424,9 @@ function roleBack(role) {
   const partners = (S.secret?.partners || []).map(pname);
   return `<div class="stack" style="--rc:${R.color}">
     <div class="art anim">${ROLE_SVG[role]}</div>
-    <div><span class="teampill" style="--rc:${R.team === 'village' ? '#3DBF95' : R.color}">${R.team === 'wolves' ? 'Team Wolves' : R.team === 'jester' ? 'On your own' : 'Team Village'}</span></div>
+    <div><span class="teampill" style="--rc:${R.team === 'village' ? '#3DBF95' : R.color}">${R.team === 'wolves' ? 'Team Wolves' : R.team === 'village' ? 'Team Village' : 'On your own'}</span></div>
     <div class="rolename" style="--rc:${R.color}">${R.name}</div>
+    ${R.character ? `<b>${R.character}</b>` : ''}
     <p class="muted">${R.blurb}</p>
     ${role === 'werewolf' ? `<p><b>${partners.length ? `Your fellow wolf${partners.length > 1 ? 'ves' : ''}: ${partners.join(', ')}` : 'You are the lone wolf!'}</b></p>` : ''}
   </div>`;
@@ -469,6 +483,11 @@ function pNight() {
       hint = 'You get one peek per night. Choose carefully!';
       list = others; disabled = () => !!seerResult;
       break;
+    case 'witch':
+      title = 'Who should the rumor describe?'; color = G.ROLES.witch.color;
+      hint = 'Everyone sees their avatar described at sunrise. You score a point if they’re voted out today. Two points wins the game.';
+      list = others;
+      break;
     default:
       title = 'Who do you suspect?'; color = '#FFC94D';
       hint = 'Everyone taps something at night so nobody can tell who has powers.';
@@ -497,7 +516,7 @@ function pMorning() {
       <div class="big-art anim">${villagerSVG()}</div>
       <h2>A quiet night</h2>
       <p class="muted" style="margin-top:8px">Everyone woke up safe and sound. Maybe the doctor saved someone…</p>
-    </div>${glimpseCard()}${rumorCard()}${hunchCard()}${waiting('Waiting for the debate')}`;
+    </div>${witchRumorCard()}${glimpseCard()}${rumorCard()}${hunchCard()}${waiting('Waiting for the debate')}`;
   const isMe = vs.includes(S.uid);
   const names = vs.map((id) => (id === S.uid ? 'you' : esc(pl(id)?.name)));
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
@@ -510,7 +529,7 @@ function pMorning() {
       <p class="muted" style="margin-top:6px">The village found ${vs.length > 1 ? 'them' : isMe ? 'you' : 'them'} at sunrise.</p>
       <div class="stamps">${vs.map((id) => { const role = pl(id)?.role; return role ? `<div class="stamp" style="--rc:${RC(role)}">${vs.length > 1 ? `${esc(pl(id)?.name)}: ` : 'They were a '}${G.ROLES[role].name}</div>` : ''; }).join('')}</div>
       ${isMe ? `<p style="margin-top:14px"><b>You're a ghost now.</b> Watch quietly, no hints.</p>` : ''}
-    </div>${glimpseCard()}${rumorCard()}${hunchCard()}${waiting('Waiting for the debate')}`;
+    </div>${witchRumorCard()}${glimpseCard()}${rumorCard()}${hunchCard()}${waiting('Waiting for the debate')}`;
 }
 
 function graveyard() {
@@ -526,7 +545,7 @@ function pDay() {
     <h2>Talk it out</h2>
     <p class="muted">Unmute on Teams and talk it out. Who was acting fishy? Who's defending who?</p>
   </div>
-  ${glimpseCard()}${rumorCard()}${hunchCard()}
+  ${witchRumorCard()}${glimpseCard()}${rumorCard()}${hunchCard()}
   <h3 class="section-title">Still standing <span>${alive().length}</span></h3>
   ${tiles(alive())}
   ${graveyard()}`;
@@ -559,6 +578,7 @@ function pVote() {
       <p class="muted small" style="margin-top:6px">${m.alive
         ? (n > 1 ? `You have <b>${n} votes</b>, one per person, or you can vote to skip.` : 'Vote for a player or vote to skip.') + ' You can change your mind while voting is open.'
         : 'Ghosts can watch, but not vote.'}</p></div>
+    ${witchRumorCard()}${glimpseCard()}
     <div class="row" style="justify-content:center;flex-wrap:wrap">
       <span class="chip" data-pop>${ICON.vote} ${done} of ${voters} voted</span>
       ${m.alive && !skip ? `<span class="chip votes-left">${Array.from({ length: n }, (_, i) => `<i class="pip ${i < mine.length ? 'used' : ''}"></i>`).join('')} ${n - mine.length} left</span>` : ''}
@@ -590,6 +610,14 @@ function pVerdict() {
 
 function winHero() {
   const w = room().winner;
+  if (w === 'witch') {
+    const witch = S.players.find((p) => roleOf(p.id) === 'witch' || p.role === 'witch');
+    return `<div class="card win stack">
+    <div class="art anim">${ROLE_SVG.witch}</div>
+    <h1 style="font-size:36px">Morgatha Moonhex wins</h1>
+    <p class="muted">${witch?.id === S.uid ? 'The village voted out two players from your rumors. You win alone!' : `${witch ? `The Witch was ${esc(witch.name)}. ` : ''}Two players from her rumors were voted out. She wins alone!`}</p>
+  </div>`;
+  }
   if (w === 'jester') {
     const j = S.players.find((p) => p.role === 'jester' || roleOf(p.id) === 'jester');
     return `<div class="card win stack">
@@ -692,6 +720,7 @@ function viewMod() {
       <div class="card stack">
         <div class="steps">${steps}</div>
         ${modControl()}
+        ${witchRumorCard()}
       </div>
       <div class="card stack">
         <div class="row"><h3>Players (${S.players.length}${planned() && r.phase === 'lobby' ? ` of ${planned()}` : ''})</h3><span class="spacer"></span>
@@ -770,11 +799,11 @@ function script(t) { return `<div class="script">${t}</div>`; }
 
 // how many of each special role the moderator chose (everyone else = villager)
 function roleCounts(st = room().settings || {}) {
-  return { werewolf: st.wolves ?? 2, doctor: st.doctors ?? 1, seer: st.seers ?? 1, jester: st.jesters ?? 0 };
+  return { werewolf: st.wolves ?? 2, doctor: st.doctors ?? 1, seer: st.seers ?? 1, jester: st.jesters ?? 0, witch: st.witches ?? 0 };
 }
 // everyone who isn't a plain villager
-const specialCount = (c) => c.werewolf + c.doctor + c.seer + (c.jester || 0);
-const WIN_LOG = { wolves: 'Werewolves win.', village: 'Village wins.', jester: 'The Jester wins!' };
+const specialCount = (c) => c.werewolf + c.doctor + c.seer + c.jester + c.witch;
+const WIN_LOG = { wolves: 'Werewolves win.', village: 'Village wins.', jester: 'The Jester wins!', witch: 'The Witch wins!' };
 // optional: the moderator plans the player count in advance (null = use whoever joined)
 const MAX_PLAYERS = 200;   // a Firestore batch holds 500 writes; dealing or revealing 200 players stays well inside
 const planned = (st = room().settings || {}) => (Number.isInteger(st.plannedPlayers) ? st.plannedPlayers : null);
@@ -782,8 +811,12 @@ const planN = () => planned() ?? S.players.length;
 
 function roleSummary(c, n) {
   const v = Math.max(0, n - specialCount(c));
-  const part = (k, one, many, x) => (x ? `${x} ${x === 1 ? one : many}` : '');
-  return [part('w', 'werewolf', 'werewolves', c.werewolf), part('d', 'doctor', 'doctors', c.doctor), part('s', 'seer', 'seers', c.seer), part('j', 'jester', 'jesters', c.jester), part('v', 'villager', 'villagers', v)].filter(Boolean).join(' · ');
+  const part = (one, many, x) => (x ? `${x} ${x === 1 ? one : many}` : '');
+  return [
+    part('werewolf', 'werewolves', c.werewolf), part('doctor', 'doctors', c.doctor),
+    part('seer', 'seers', c.seer), part('jester', 'jesters', c.jester),
+    part('witch', 'witches', c.witch), part('villager', 'villagers', v),
+  ].filter(Boolean).join(' · ');
 }
 function roleStepper(key, label, value, color, art) {
   return `<div class="rolestep" style="--rc:${color}">
@@ -841,7 +874,7 @@ function modControl() {
         }
       }
       const sug = G.suggestRoles(N);
-      const isSug = sug.werewolf === c.werewolf && sug.doctor === c.doctor && sug.seer === c.seer && sug.jester === c.jester;
+      const isSug = Object.keys(sug).every((role) => sug[role] === c[role]);
       const villagers = Math.max(0, N - specialCount(c));
       return `
         <h2>Set up the game</h2>
@@ -859,6 +892,7 @@ function modControl() {
             ${roleStepper('doctors', 'Doctors', c.doctor, G.ROLES.doctor.color, ROLE_SVG.doctor)}
             ${roleStepper('seers', 'Seers', c.seer, G.ROLES.seer.color, ROLE_SVG.seer)}
             ${roleStepper('jesters', 'Jester', c.jester, G.ROLES.jester.color, ROLE_SVG.jester)}
+            ${roleStepper('witches', 'Witch', c.witch, G.ROLES.witch.color, ROLE_SVG.witch)}
             ${plan ? roleStepper('villagers', 'Villagers', villagers, G.ROLES.villager.color, ROLE_SVG.villager)
                    : `<div class="rolestep auto" style="--rc:${G.ROLES.villager.color}">
               <div class="rs-art">${ROLE_SVG.villager}</div>
@@ -946,7 +980,7 @@ function modPlayers() {
   const r = room();
   const acts = Object.fromEntries(nowActions().map((a) => [a.uid, a]));
   const votes = Object.fromEntries(nowVotes().map((v) => [v.uid, v]));
-  const verb = { kill: 'attacks', protect: 'protects', inspect: 'checks', suspect: 'suspects' };
+  const verb = { kill: 'attacks', protect: 'protects', inspect: 'checks', suspect: 'suspects', spread: 'spreads a rumor about' };
   if (!S.players.length) return `<p class="muted">Nobody yet. Share the invite in the Teams chat.</p>`;
   return `<div class="plist">${S.players.map((p) => {
     const role = S.mod?.roles?.[p.id];
@@ -1405,7 +1439,7 @@ async function dealRoles() {
   }
   const names = (role) => ps.filter((p) => roles[p.id] === role).map((p) => esc(p.name)).join(', ');
   ops.push({ type: 'set', path: P('/secrets/_mod'), data: { roles, lastProtected: {}, seer: {}, log: [
-    { t: Date.now(), text: `Roles dealt at random. Wolves: <b>${names('werewolf')}</b> · Doctor: <b>${names('doctor') || 'none'}</b> · Seer: <b>${names('seer') || 'none'}</b>${names('jester') ? ` · Jester: <b>${names('jester')}</b>` : ''}` }] } });
+    { t: Date.now(), text: `Roles dealt at random. Wolves: <b>${names('werewolf')}</b> · Doctor: <b>${names('doctor') || 'none'}</b> · Seer: <b>${names('seer') || 'none'}</b>${names('jester') ? ` · Jester: <b>${names('jester')}</b>` : ''}${names('witch') ? ` · Witch: <b>${names('witch')}</b>` : ''}` }] } });
   ops.push({ type: 'update', path: P(), data: { phase: 'roles', round: 0, morning: null, verdict: null, winner: null, dealtAt: Date.now(), phaseEndsAt: endsFor('roles'), pausedLeft: null, autoStartAt: null } });
   await S.be.batch(ops);
 }
@@ -1465,7 +1499,8 @@ async function resolveNightNow() {
     const roles = S.mod.roles || {};
     const lastMap = S.mod.lastProtected && typeof S.mod.lastProtected === 'object' ? S.mod.lastProtected : {};
     const st = r.settings || {};
-    const res = G.resolveNight({ players: S.players, roles, actions: nowActions(), lastProtected: lastMap, kills: killsSetting(st) });
+    const actions = nowActions();
+    const res = G.resolveNight({ players: S.players, roles, actions, lastProtected: lastMap, kills: killsSetting(st) });
     const dead = new Set(res.victims);
     const after = S.players.map((p) => (dead.has(p.id) ? { ...p, alive: false } : p));
     const winner = G.checkWinner(after, roles);
@@ -1482,9 +1517,12 @@ async function resolveNightNow() {
 
     const ops = [];
     // optional clues for the village
-    const hunch = st.hunch && !winner ? G.villageHunch(nowActions(), after) : null;
+    const hunch = st.hunch && !winner ? G.villageHunch(actions, after) : null;
     const rumor = st.rumor && !winner ? G.makeRumor(after, roles) : null;
+    const witchTarget = !winner ? G.witchRumorTarget(actions, S.players, roles) : null;
+    const witchRumor = witchTarget ? describeAvatar(pl(witchTarget)?.avatar) : null;
     if (hunch) text += ` Hunch: ${hunch.ids.map(pname).join(' & ')} (${hunch.count}/${hunch.total}).`;
+    if (witchTarget) text += ` The Witch spread a rumor about <b>${pname(witchTarget)}</b>.`;
     if (rumor) {
       ops.push({ type: 'update', path: P(`/secrets/${rumor.to}`), data: { [`rumor.${r.round}`]: rumor.ids } });
       text += ` Rumor to <b>${pname(rumor.to)}</b>: one of ${rumor.ids.map(pname).join(', ')}.`;
@@ -1492,7 +1530,7 @@ async function resolveNightNow() {
     // Survivor's glimpse: only in their private secret, never in the shared room (that would
     // tell everyone who was attacked and saved)
     const glimpses = st.glimpse !== false && !winner ? res.savedIds.map((id) => G.makeGlimpse({
-      savedId: id, actions: nowActions(), players: after, roles, traitsOf: (pid) => avatarTraits(pl(pid)?.avatar ?? 0),
+      savedId: id, actions, players: after, roles, traitsOf: (pid) => avatarTraits(pl(pid)?.avatar ?? 0),
     })).filter(Boolean) : [];
     for (const g of glimpses) {
       ops.push({ type: 'update', path: P(`/secrets/${g.to}`), data: { [`glimpse.${r.round}`]: g.trait } });
@@ -1506,8 +1544,8 @@ async function resolveNightNow() {
     }
     if (winner) ops.push(...revealAllOps(roles, Object.fromEntries(res.victims.map((id) => [id, { alive: false }]))));
     S.mod.lastProtected = newLast;
-    ops.push({ type: 'update', path: P('/secrets/_mod'), data: { lastProtected: newLast, [`glimpse.${r.round}`]: glimpses.map((g) => g.to), log: logAdd(text + (winner ? ` ${WIN_LOG[winner]}` : '')) } });
-    ops.push({ type: 'update', path: P(), data: { phase: winner ? 'ended' : 'morning', morning: { victim: res.victim, victims: res.victims, round: r.round, hunch: hunch || null, rumor: rumor?.to || null }, winner: winner || null, nightEndsAt: null, phaseEndsAt: winner ? null : endsFor('morning'), pausedLeft: null } });
+    ops.push({ type: 'update', path: P('/secrets/_mod'), data: { lastProtected: newLast, witchTarget, [`glimpse.${r.round}`]: glimpses.map((g) => g.to), log: logAdd(text + (winner ? ` ${WIN_LOG[winner]}` : '')) } });
+    ops.push({ type: 'update', path: P(), data: { phase: winner ? 'ended' : 'morning', morning: { victim: res.victim, victims: res.victims, round: r.round, hunch: hunch || null, rumor: rumor?.to || null, witchRumor }, winner: winner || null, nightEndsAt: null, phaseEndsAt: winner ? null : endsFor('morning'), pausedLeft: null } });
     await S.be.batch(ops);
   } catch (e) {
     S.resolving = null;
@@ -1531,19 +1569,38 @@ async function openVote() {
 
 async function closeVote() {
   const r = room(); const roles = S.mod?.roles || {};
-  const t = G.tallyVotes(nowVotes(), S.players);
-  const after = S.players.map((p) => (p.id === t.out ? { ...p, alive: false } : p));
-  const winner = G.jesterVotedOut(t.out, roles) ? 'jester' : G.checkWinner(after, roles);
-  const counts = Object.entries(t.counts).map(([id, c]) => `${pname(id)} ${c}`);
-  if (t.skips) counts.push(`skip ${t.skips}`);
-  const text = `Day ${r.round} vote (${counts.join(', ') || 'no votes'}): ${t.out ? `<b>${pname(t.out)}</b> voted out. They were a ${G.ROLES[roles[t.out]]?.name || 'villager'}.`
-    : t.skipped ? 'voted to skip, nobody out.' : t.tie ? 'tie, nobody out.' : 'nobody voted.'}`;
-  const ops = [];
-  if (t.out) ops.push({ type: 'update', path: P(`/players/${t.out}`), data: { alive: false, role: roles[t.out] } });
-  if (winner) ops.push(...revealAllOps(roles, t.out ? { [t.out]: { alive: false } } : {}));
-  ops.push({ type: 'update', path: P('/secrets/_mod'), data: { log: logAdd(text + (winner ? ` ${WIN_LOG[winner]}` : '')) } });
-  ops.push({ type: 'update', path: P(), data: { phase: winner ? 'ended' : 'verdict', verdict: { out: t.out, tie: t.tie, noVotes: !!t.noVotes, skipped: !!t.skipped, round: r.round }, winner: winner || null, phaseEndsAt: winner ? null : endsFor('verdict'), pausedLeft: null } });
-  await S.be.batch(ops);
+  if (r.phase !== 'vote' || S.closingVote) return;
+  S.closingVote = true;
+  try {
+    // Only the moderator document holds the target; the room carries the description.
+    const witchState = r.morning?.round === r.round && r.morning.witchRumor
+      ? await S.be.get(P('/secrets/_mod')) : null;
+    const t = G.tallyVotes(nowVotes(), S.players);
+    const witchHit = !!t.out && t.out === witchState?.witchTarget;
+    const witchVotes = (witchState?.witchVotes ?? 0) + Number(witchHit);
+    const after = S.players.map((p) => (p.id === t.out ? { ...p, alive: false } : p));
+    const winner = G.voteWinner(t.out, witchVotes, after, roles);
+    const counts = Object.entries(t.counts).map(([id, c]) => `${pname(id)} ${c}`);
+    if (t.skips) counts.push(`skip ${t.skips}`);
+    const text = `Day ${r.round} vote (${counts.join(', ') || 'no votes'}): ${t.out ? `<b>${pname(t.out)}</b> voted out. They were a ${G.ROLES[roles[t.out]]?.name || 'villager'}.`
+      : t.skipped ? 'voted to skip, nobody out.' : t.tie ? 'tie, nobody out.' : 'nobody voted.'}`;
+    const ops = [];
+    if (t.out) ops.push({ type: 'update', path: P(`/players/${t.out}`), data: { alive: false, role: roles[t.out] } });
+    if (winner) ops.push(...revealAllOps(roles, t.out ? { [t.out]: { alive: false } } : {}));
+    const modUpdate = {};
+    const witchId = witchHit && Object.keys(roles).find((id) => roles[id] === 'witch');
+    if (witchId) {
+      modUpdate.witchVotes = witchVotes;
+      ops.push({ type: 'update', path: P(`/secrets/${witchId}`), data: { witchVotes } });
+    }
+    const witchLog = witchId ? ` Witch’s rumor score: ${witchVotes}/${G.WITCH_VOTES_TO_WIN}.` : '';
+    modUpdate.log = logAdd(text + witchLog + (winner ? ` ${WIN_LOG[winner]}` : ''));
+    ops.push({ type: 'update', path: P('/secrets/_mod'), data: modUpdate });
+    ops.push({ type: 'update', path: P(), data: { phase: winner ? 'ended' : 'verdict', verdict: { out: t.out, tie: t.tie, noVotes: !!t.noVotes, skipped: !!t.skipped, round: r.round }, winner: winner || null, phaseEndsAt: winner ? null : endsFor('verdict'), pausedLeft: null } });
+    await S.be.batch(ops);
+  } finally {
+    S.closingVote = false;
+  }
 }
 
 async function playAgain() {
@@ -1731,19 +1788,19 @@ const ACT = {
     guarded(() => S.be.update(P(), { 'settings.plannedPlayers': next }));
   },
   roleCount: (d) => {
-    const key = d.k;                                           // wolves | doctors | seers | jesters | villagers
+    const key = d.k;
     if (key === 'villagers') return ACT.planned(d);            // villagers = expected players − special roles
     const cur = roleCounts();
-    const now = { wolves: cur.werewolf, doctors: cur.doctor, seers: cur.seer, jesters: cur.jester }[key];
+    const now = { wolves: cur.werewolf, doctors: cur.doctor, seers: cur.seer, jesters: cur.jester, witches: cur.witch }[key];
     const min = key === 'wolves' ? 1 : 0;
-    const max = key === 'wolves' ? 40 : key === 'jesters' ? 1 : 12;
+    const max = key === 'wolves' ? 40 : ['jesters', 'witches'].includes(key) ? 1 : 12;
     const next = Math.min(max, Math.max(min, now + +d.d));
     if (next === now) return toast(next === min ? (key === 'wolves' ? 'You need at least 1 werewolf' : 'Already at 0') : `Max ${max} here`);
     guarded(() => S.be.update(P(), { [`settings.${key}`]: next }));
   },
   suggestRoles: () => {
     const s = G.suggestRoles(planN());
-    guarded(() => S.be.update(P(), { 'settings.wolves': s.werewolf, 'settings.doctors': s.doctor, 'settings.seers': s.seer, 'settings.jesters': s.jester }));
+    guarded(() => S.be.update(P(), { 'settings.wolves': s.werewolf, 'settings.doctors': s.doctor, 'settings.seers': s.seer, 'settings.jesters': s.jester, 'settings.witches': s.witch }));
   },
   reshuffle: () => guarded(async () => {
     await dealRoles();
