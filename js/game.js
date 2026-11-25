@@ -116,22 +116,31 @@ export function resolveNight({ players, roles, actions, lastProtected = {}, kill
   };
 }
 
+export function voteTargets(vote) {
+  if (!vote || vote.skip === true) return [];
+  return vote.targets || (vote.target ? [vote.target] : []);
+}
+
 /**
- * votes: [{ uid, targets: [ids] }] — each player may have several votes
- * (moderator setting), but only one per person they vote for.
- * → { out, tie, counts } — a tie for the most votes means nobody is out
+ * A ballot may name several distinct players or cast one skip vote.
+ * A winning skip or a tie for first place leaves everyone alive.
  */
 export function tallyVotes(votes, players) {
   const counts = {};
+  let skips = 0;
   for (const v of votes) {
     if (!isAlive(players, v.uid)) continue;
-    const targets = [...new Set(v.targets || (v.target ? [v.target] : []))];
-    for (const t of targets) if (isAlive(players, t)) counts[t] = (counts[t] || 0) + 1;
+    if (v.skip === true) skips++;
+    for (const t of new Set(voteTargets(v))) {
+      if (isAlive(players, t)) counts[t] = (counts[t] || 0) + 1;
+    }
   }
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
-  if (!entries.length) return { out: null, tie: false, counts, noVotes: true };
-  if (entries.length > 1 && entries[0][1] === entries[1][1]) return { out: null, tie: true, counts };
-  return { out: entries[0][0], tie: false, counts };
+  const highest = entries[0]?.[1] ?? 0;
+  if (skips > highest) return { out: null, tie: false, counts, skips, skipped: true };
+  if (!highest) return { out: null, tie: false, counts, skips, noVotes: true };
+  if (skips === highest || entries[1]?.[1] === highest) return { out: null, tie: true, counts, skips };
+  return { out: entries[0][0], tie: false, counts, skips };
 }
 
 /** how many votes each player really gets (can't vote for yourself) */

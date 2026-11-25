@@ -532,9 +532,8 @@ function pDay() {
   ${graveyard()}`;
 }
 
-function myVotes() {
-  return nowVotes().find((v) => v.uid === S.uid)?.targets || [];
-}
+const myBallot = () => nowVotes().find((v) => v.uid === S.uid);
+const hasVoted = (ballot, needed = 1) => ballot?.skip === true || G.voteTargets(ballot).length >= needed;
 // who died in the night (older rooms only stored one victim)
 const victimsOf = (mo) => mo?.victims || (mo?.victim ? [mo.victim] : []);
 // the moderator's "wolf kills per night" (1 by default), never above the number of wolves
@@ -547,21 +546,24 @@ const votesEach = () => G.votesAllowed(room().settings?.votesPerPlayer, alive().
 function pVote() {
   const m = me();
   const votes = nowVotes();
-  const mine = myVotes();
+  const ballot = myBallot();
+  const mine = G.voteTargets(ballot);
+  const skip = ballot?.skip === true;
   const n = votesEach();
-  const counts = {};
-  votes.forEach((v) => { if (pl(v.uid)?.alive) (v.targets || []).forEach((t) => { counts[t] = (counts[t] || 0) + 1; }); });
+  const { counts, skips } = G.tallyVotes(votes, S.players);
   const voters = alive().length;
-  const done = votes.filter((v) => pl(v.uid)?.alive && (v.targets || []).length).length;
+  const done = votes.filter((v) => pl(v.uid)?.alive && hasVoted(v)).length;
   return `
   <div class="stack">
     <div class="center"><h2>${m.alive ? 'Who should leave the village?' : 'The village is voting…'}</h2>
       <p class="muted small" style="margin-top:6px">${m.alive
-        ? (n > 1 ? `You have <b>${n} votes</b>, one per person. Tap to add or remove.` : 'Tap to vote.') + ' You can change your mind until the moderator closes voting.'
+        ? (n > 1 ? `You have <b>${n} votes</b>, one per person, or you can vote to skip.` : 'Vote for a player or vote to skip.') + ' You can change your mind while voting is open.'
         : 'Ghosts can watch, but not vote.'}</p></div>
     <div class="row" style="justify-content:center;flex-wrap:wrap">
       <span class="chip" data-pop>${ICON.vote} ${done} of ${voters} voted</span>
-      ${m.alive ? `<span class="chip votes-left">${Array.from({ length: n }, (_, i) => `<i class="pip ${i < mine.length ? 'used' : ''}"></i>`).join('')} ${n - mine.length} left</span>` : ''}
+      ${m.alive && !skip ? `<span class="chip votes-left">${Array.from({ length: n }, (_, i) => `<i class="pip ${i < mine.length ? 'used' : ''}"></i>`).join('')} ${n - mine.length} left</span>` : ''}
+      ${m.alive ? `<button class="btn small ${skip ? 'pink' : 'ghost'}" data-act="skipVote" aria-pressed="${skip}">${ICON.skip} Skip vote</button>` : ''}
+      <span class="chip" data-pop>${skips} voted to skip</span>
     </div>
     ${tiles(alive().filter((p) => p.id !== S.uid || !m.alive), { pick: m.alive, sel: mine, counts, color: '#FF6F91', disabled: (p) => p.id === S.uid })}
     ${graveyard()}
@@ -573,7 +575,7 @@ function pVerdict() {
   if (!vd.out) return `
     <div class="card announce">
       <div class="tie-art" aria-hidden="true">${ICON.scale}</div>
-      <h2>${vd.noVotes ? 'Nobody voted!' : "It's a tie!"}</h2>
+      <h2>${vd.skipped ? 'The village voted to skip' : vd.noVotes ? 'Nobody voted!' : "It's a tie!"}</h2>
       <p class="muted" style="margin-top:6px">Nobody leaves the village today.</p>
     </div>${waiting('Night is coming')}`;
   const v = pl(vd.out); const role = v?.role;
@@ -815,7 +817,7 @@ function timersField() {
     ${toggle('auto', 'Automatic mode', 'The app runs every phase by itself (roles → night → morning → debate → vote → verdict) using these timers, until someone wins. You can still pause, add time or skip.', isAuto())}
     <div class="timers">${rows.map((t) => `<div class="trow"><span>${ICON[t.icon]}${t.label}</span>
       <div class="seg">${t.opts.map((o) => `<button class="${timeFor(t.k) === o ? 'on' : ''}" data-act="timer" data-k="${t.k}" data-s="${o}">${fmt(o)}</button>`).join('')}</div></div>`).join('')}</div>
-    ${isAuto() ? toggle('voteEarly', 'End voting early', 'Close the vote as soon as every living player has used all their votes.', r.settings?.voteEarly !== false) : ''}
+    ${isAuto() ? toggle('voteEarly', 'End voting early', 'Close the vote once each living player has used all their votes or voted to skip.', r.settings?.voteEarly !== false) : ''}
   </div>`;
 }
 
@@ -920,7 +922,7 @@ function modControl() {
           <p class="muted small" style="flex:1;min-width:180px">Each player can vote for up to this many different people. Most votes is out, and a tie means nobody is out.</p></div>
         ${ctl(`<button class="btn" data-act="openVote">${ICON.vote} Open voting</button>`)}`;
     case 'vote': {
-      const votes = nowVotes().filter((v) => pl(v.uid)?.alive && (v.targets || []).length);
+      const votes = nowVotes().filter((v) => pl(v.uid)?.alive && hasVoted(v));
       return `<h2>Voting</h2>
         <p class="muted">${votes.length} of ${alive().length} have voted · ${votesEach()} vote${votesEach() > 1 ? 's' : ''} each</p>
         ${script(votesEach() > 1 ? `“Voting is open on your phones! Everyone gets ${votesEach()} votes. Choose wisely!”` : '“Voting is open on your phones. Choose wisely!”')}
@@ -930,7 +932,8 @@ function modControl() {
       const vd = r.verdict || {};
       return `<h2>Verdict</h2>
         ${vd.out ? script(`“The village has spoken… <b>${pname(vd.out)}</b> is out! They were a <b>${G.ROLES[S.mod?.roles?.[vd.out]]?.name}</b>.”`)
-                 : script(vd.noVotes ? '“Nobody voted, so nobody leaves today.”' : '“It’s a tie! Nobody leaves the village today.”')}
+                 : script(vd.skipped ? '“The village voted to skip. Nobody leaves today.”'
+                   : vd.noVotes ? '“Nobody voted, so nobody leaves today.”' : '“It’s a tie! Nobody leaves the village today.”')}
         ${ctl(`<button class="btn" data-act="night">${ICON.moon} Start Night ${r.round + 1}</button>`)}`;
     }
     case 'ended':
@@ -942,7 +945,7 @@ function modControl() {
 function modPlayers() {
   const r = room();
   const acts = Object.fromEntries(nowActions().map((a) => [a.uid, a]));
-  const votes = Object.fromEntries(nowVotes().map((v) => [v.uid, v.targets || []]));
+  const votes = Object.fromEntries(nowVotes().map((v) => [v.uid, v]));
   const verb = { kill: 'attacks', protect: 'protects', inspect: 'checks', suspect: 'suspects' };
   if (!S.players.length) return `<p class="muted">Nobody yet. Share the invite in the Teams chat.</p>`;
   return `<div class="plist">${S.players.map((p) => {
@@ -950,7 +953,11 @@ function modPlayers() {
     let activity = p.alive ? 'Alive' : 'Ghost';
     if (p.bot) activity += ' · bot';
     if (r.phase === 'night' && p.alive) activity = acts[p.id] ? `${verb[acts[p.id].type]} ${pname(acts[p.id].target)}` : 'choosing…';
-    if (r.phase === 'vote' && p.alive) activity = votes[p.id]?.length ? `votes ${votes[p.id].map(pname).join(', ')}` : 'thinking…';
+    if (r.phase === 'vote' && p.alive) {
+      const ballot = votes[p.id];
+      const targets = G.voteTargets(ballot);
+      activity = ballot?.skip === true ? 'voted to skip' : targets.length ? `votes ${targets.map(pname).join(', ')}` : 'thinking…';
+    }
     return `<div class="prow ${p.alive ? '' : 'dead'}">${av(p.avatar, 42, { dead: !p.alive })}
       <div class="who"><b>${esc(p.name)}</b><span>${activity}</span></div>
       ${role && r.phase !== 'lobby' ? `<span class="rtag" style="--rc:${RC(role)}">${G.ROLES[role].name}</span>` : ''}
@@ -1166,7 +1173,8 @@ async function autoStep() {
     if (!due && r.phase === 'vote' && isAuto() && r.settings?.voteEarly !== false) {
       const need = votesEach();
       const al = alive();
-      due = al.length > 0 && al.every((p) => (nowVotes().find((v) => v.uid === p.id)?.targets || []).length >= need);
+      const votes = nowVotes();
+      due = al.length > 0 && al.every((p) => hasVoted(votes.find((v) => v.uid === p.id), need));
     }
     if (!due || (!isAuto() && r.phase !== 'night')) return;
     await advance(r, 'timer');
@@ -1526,13 +1534,15 @@ async function closeVote() {
   const t = G.tallyVotes(nowVotes(), S.players);
   const after = S.players.map((p) => (p.id === t.out ? { ...p, alive: false } : p));
   const winner = G.jesterVotedOut(t.out, roles) ? 'jester' : G.checkWinner(after, roles);
-  const tally = Object.entries(t.counts).map(([id, c]) => `${pname(id)} ${c}`).join(', ') || 'no votes';
-  const text = `Day ${r.round} vote (${tally}): ${t.out ? `<b>${pname(t.out)}</b> voted out. They were a ${G.ROLES[roles[t.out]]?.name || 'villager'}.` : t.tie ? 'tie, nobody out.' : 'nobody voted.'}`;
+  const counts = Object.entries(t.counts).map(([id, c]) => `${pname(id)} ${c}`);
+  if (t.skips) counts.push(`skip ${t.skips}`);
+  const text = `Day ${r.round} vote (${counts.join(', ') || 'no votes'}): ${t.out ? `<b>${pname(t.out)}</b> voted out. They were a ${G.ROLES[roles[t.out]]?.name || 'villager'}.`
+    : t.skipped ? 'voted to skip, nobody out.' : t.tie ? 'tie, nobody out.' : 'nobody voted.'}`;
   const ops = [];
   if (t.out) ops.push({ type: 'update', path: P(`/players/${t.out}`), data: { alive: false, role: roles[t.out] } });
   if (winner) ops.push(...revealAllOps(roles, t.out ? { [t.out]: { alive: false } } : {}));
   ops.push({ type: 'update', path: P('/secrets/_mod'), data: { log: logAdd(text + (winner ? ` ${WIN_LOG[winner]}` : '')) } });
-  ops.push({ type: 'update', path: P(), data: { phase: winner ? 'ended' : 'verdict', verdict: { out: t.out, tie: t.tie, noVotes: !!t.noVotes, round: r.round }, winner: winner || null, phaseEndsAt: winner ? null : endsFor('verdict'), pausedLeft: null } });
+  ops.push({ type: 'update', path: P(), data: { phase: winner ? 'ended' : 'verdict', verdict: { out: t.out, tie: t.tie, noVotes: !!t.noVotes, skipped: !!t.skipped, round: r.round }, winner: winner || null, phaseEndsAt: winner ? null : endsFor('verdict'), pausedLeft: null } });
   await S.be.batch(ops);
 }
 
@@ -1580,28 +1590,35 @@ async function joinGame() {
   enterRoom(code, false);
 }
 
-async function pickTarget(id) {
-  const r = room(); const m = me();
-  if (!m?.alive) return;
-  if (r.phase === 'night') {
-    const role = S.secret?.role;
-    if (role === 'seer' && S.secret?.seer?.[r.round]) return;
-    if (role === 'seer' && S.myAction?.target) return; // waiting for vision
-    const key = `${r.game}_${r.round}_${S.uid}`;
-    S.myAction = { target: id }; render();
-    SND.play('select');
-    await S.be.set(P(`/actions/${key}`), { game: r.game, round: r.round, uid: S.uid, type: G.actionTypeFor(role), target: id, at: Date.now() });
-    navigator.vibrate?.(30);
-  } else if (r.phase === 'vote') {
-    const n = votesEach();
-    let mine = myVotes();
-    if (mine.includes(id)) { mine = mine.filter((x) => x !== id); SND.play('unselect'); }
-    else if (n === 1) { mine = [id]; SND.play('cast'); }
-    else if (mine.length >= n) { SND.play('tick'); return toast(`You've used all ${n} votes. Tap someone to take a vote back.`); }
-    else { mine = [...mine, id]; SND.play('cast'); }
-    await S.be.set(P(`/votes/${r.game}_${r.round}_${S.uid}`), { game: r.game, round: r.round, uid: S.uid, targets: mine });
-    navigator.vibrate?.(30);
-  }
+async function pickNightTarget(id) {
+  const r = room();
+  if (r.phase !== 'night' || !me()?.alive) return;
+  const role = S.secret?.role;
+  if (role === 'seer' && S.secret?.seer?.[r.round]) return;
+  if (role === 'seer' && S.myAction?.target) return; // waiting for vision
+  const key = `${r.game}_${r.round}_${S.uid}`;
+  S.myAction = { target: id }; render();
+  SND.play('select');
+  await S.be.set(P(`/actions/${key}`), { game: r.game, round: r.round, uid: S.uid, type: G.actionTypeFor(role), target: id, at: Date.now() });
+  navigator.vibrate?.(30);
+}
+
+async function castVote(id) {
+  const r = room();
+  if (r.phase !== 'vote' || !me()?.alive) return;
+  const ballot = myBallot();
+  const n = votesEach();
+  let targets = G.voteTargets(ballot);
+  const skip = id === null && ballot?.skip !== true;
+  const removing = id === null ? !skip : targets.includes(id);
+  if (id === null) targets = [];
+  else if (removing) targets = targets.filter((target) => target !== id);
+  else if (n === 1) targets = [id];
+  else if (targets.length < n) targets = [...targets, id];
+  else { SND.play('tick'); return toast(`You've used all ${n} votes. Tap someone to take a vote back.`); }
+  SND.play(removing ? 'unselect' : 'cast');
+  await S.be.set(P(`/votes/${r.game}_${r.round}_${S.uid}`), { game: r.game, round: r.round, uid: S.uid, targets, skip });
+  navigator.vibrate?.(30);
 }
 
 // ═════════════════════════ events ═════════════════════════
@@ -1691,7 +1708,8 @@ const ACT = {
     bg.classList.add('closing');                   // exit is faster than enter (200ms vs 380ms)
     setTimeout(() => { S.ui.sheet = null; render(); }, 200);
   },
-  pick: (d) => pickTarget(d.id).catch((e) => toast(e.message)),
+  pick: (d) => (room().phase === 'vote' ? castVote(d.id) : pickNightTarget(d.id)).catch((e) => toast(e.message)),
+  skipVote: () => castVote(null).catch((e) => toast(e.message)),
   copyInvite: async () => {
     await copy(`Join our Werewolf game in Moonhollow!\n1) Open ${inviteLink()} on your phone\n2) Room code: ${S.code}`);
     toast('Invite copied. Paste it in the Teams chat.');
@@ -1770,7 +1788,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const fn = ACT[el.dataset.act];
-  if (!['pick', 'flip', 'sound', 'pickAv', 'closeSheet', 'noop'].includes(el.dataset.act)) SND.play('tap');
+  if (!['pick', 'skipVote', 'flip', 'sound', 'pickAv', 'closeSheet', 'noop'].includes(el.dataset.act)) SND.play('tap');
   if (el.dataset.act === 'pickAv') SND.play('select');
   if (fn) { e.preventDefault(); fn(el.dataset, el); }
 });
